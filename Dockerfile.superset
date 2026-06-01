@@ -1,0 +1,13 @@
+FROM apache/superset:latest
+
+USER root
+
+# Cài đặt các thư viện hệ thống cần thiết (C/C++) để biên dịch MySQLclient
+RUN apt-get update && \
+    apt-get install -y default-libmysqlclient-dev build-essential pkg-config && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Cài đặt thư viện gốc mysqlclient vào đúng pythonpath
+RUN pip install mysqlclient --target /app/pythonpath
+
+USER superset

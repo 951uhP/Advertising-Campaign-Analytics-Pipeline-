@@ -1,0 +1,35 @@
+# Stage 1: Lấy Spark từ image chính thức (tải từ Docker Hub, không cần Apache mirrors)
+FROM apache/spark:3.5.6 AS spark-source
+
+# Stage 2: Build image chính
+FROM eclipse-temurin:11-jdk-jammy
+
+ENV SPARK_VERSION=3.5.6
+ENV SPARK_HOME=/opt/spark
+ENV PATH=$PATH:$SPARK_HOME/bin:$SPARK_HOME/sbin
+ENV PYSPARK_PYTHON=python3
+
+RUN apt-get update && apt-get install -y \
+    curl \
+    python3 \
+    python3-pip \
+    procps \
+    dos2unix \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy Spark từ image chính thức (không cần wget/tải file)
+COPY --from=spark-source /opt/spark $SPARK_HOME
+
+COPY jars/spark-cassandra-connector-assembly_2.12-3.5.1.jar $SPARK_HOME/jars/
+
+COPY jars/mysql-connector-j-8.0.33.jar $SPARK_HOME/jars/
+
+RUN pip3 install pyspark==${SPARK_VERSION}
+
+COPY entrypoint.sh /entrypoint.sh
+
+RUN dos2unix /entrypoint.sh && chmod +x /entrypoint.sh
+
+WORKDIR $SPARK_HOME
+
+ENTRYPOINT ["/entrypoint.sh"]

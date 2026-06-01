@@ -1,0 +1,121 @@
+version: "3.8"
+
+services:
+  cassandra:
+    image: cassandra:4.1
+    container_name: cassandra
+    ports:
+      - "9042:9042"
+    environment:
+      - CASSANDRA_CLUSTER_NAME=etl-cluster
+      - CASSANDRA_AUTHENTICATOR=PasswordAuthenticator
+      - CASSANDRA_AUTHORIZER=CassandraAuthorizer
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+      - ./cassandra-config/cassandra.yaml:/etc/cassandra/cassandra.yaml
+      - ./init/cassandra_init.cql:/init/cassandra_init.cql
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "cqlsh",
+          "-u",
+          "cassandra",
+          "-p",
+          "cassandra",
+          "-e",
+          "describe keyspaces",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - etl-net
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=123
+      - MYSQL_DATABASE=etl_db
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init/mysql_init.sql:/docker-entrypoint-initdb.d/mysql_init.sql
+    healthcheck:
+      test:
+        ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - etl-net
+
+  spark-master:
+    image: my-spark:3.5.6
+    container_name: spark-master
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    environment:
+      - SPARK_MODE=master
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+    volumes:
+      - ./spark-apps:/opt/spark-apps
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - etl-net
+
+  spark-worker:
+    image: my-spark:3.5.6
+    container_name: spark-worker
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_MASTER_URL=spark://spark-master:7077
+      - SPARK_WORKER_MEMORY=2G
+      - SPARK_WORKER_CORES=2
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+      - SPARK_PUBLIC_DNS=localhost
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./spark-apps:/opt/spark-apps
+    networks:
+      - etl-net
+
+  superset:
+    build:
+      context: .
+      dockerfile: Dockerfile.superset
+    container_name: superset
+    ports:
+      - "8088:8088"
+    environment:
+      # Bạn có thể đổi secret key này thành một chuỗi ngẫu nhiên bảo mật hơn
+      - SUPERSET_SECRET_KEY=my_secret_key_12345
+    volumes:
+      - superset_data:/app/superset_home
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - etl-net
+
+volumes:
+  cassandra_data:
+  mysql_data:
+  superset_data:
+
+networks:
+  etl-net:
+    driver: bridge
